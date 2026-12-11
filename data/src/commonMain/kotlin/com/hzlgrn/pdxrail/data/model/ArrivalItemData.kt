@@ -7,4 +7,5 @@ data class ArrivalItemData(
     val lat: Double,
     val lon: Double,
     val heading: Float,
+    val hasBlockPosition: Boolean,
 )

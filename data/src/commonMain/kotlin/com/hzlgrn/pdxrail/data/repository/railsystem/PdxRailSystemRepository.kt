@@ -1,14 +1,16 @@
 package com.hzlgrn.pdxrail.data.repository.railsystem
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import com.hzlgrn.pdxrail.data.db.AppDatabase
+import com.hzlgrn.pdxrail.data.db.Railsystem_rail_line
+import com.hzlgrn.pdxrail.data.db.Railsystem_rail_stop
 import com.hzlgrn.pdxrail.data.geo.LatLon
 import com.hzlgrn.pdxrail.data.help.PdxRailSystemHelper.radiusPingLocIds
 import com.hzlgrn.pdxrail.data.model.ArrivalItemData
 import com.hzlgrn.pdxrail.data.model.ArrivalMarkerData
 import com.hzlgrn.pdxrail.data.model.RailSystemMapData
-import com.hzlgrn.pdxrail.data.model.net.WsV2ArrivalsResponse
 import com.hzlgrn.pdxrail.data.net.PdxRailSystemClient
 import com.hzlgrn.pdxrail.data.repository.RailSystemRepository
 import com.russhwolf.settings.Settings
@@ -35,32 +37,25 @@ class PdxRailSystemRepository(
 
     override fun flowRailSystemMapDataByRegion(
         north: Double, south: Double, east: Double, west: Double,
+    ): Flow<List<RailSystemMapData>> = flowMapData(
+        appDatabase.railStopQueries.railStopsByRegion(north = north, south = south, east = east, west = west),
+        appDatabase.railLineQueries.railLinesByRegion(north = north, south = south, east = east, west = west),
+    )
+
+    override fun flowRailSystemMapData(): Flow<List<RailSystemMapData>> = flowMapData(
+        appDatabase.railStopQueries.railStops(),
+        appDatabase.railLineQueries.railLines(),
+    )
+
+    private fun flowMapData(
+        stopsQuery: Query<Railsystem_rail_stop>,
+        linesQuery: Query<Railsystem_rail_line>,
     ): Flow<List<RailSystemMapData>> {
-        val stopsFlow = appDatabase.railStopQueries.railStopsByRegion(
-            north = north, south = south, east = east, west = west,
-        )
-            .asFlow()
+        val stopsFlow = stopsQuery.asFlow()
             .mapToList(Dispatchers.Default)
             .map { rows -> rows.map { RailSystemMapData.Stop(it.uniqueid, it.station, it.type, it.latitude, it.longitude) } }
 
-        val linesFlow = appDatabase.railLineQueries.railLinesByRegion(
-            north = north, south = south, east = east, west = west,
-        )
-            .asFlow()
-            .mapToList(Dispatchers.Default)
-            .map { rows -> rows.map { RailSystemMapData.Line(it.line, it.passage, it.type, it.polyline_string) } }
-
-        return combine(stopsFlow, linesFlow) { stops, lines -> lines + stops }.conflate()
-    }
-
-    override fun flowRailSystemMapData(): Flow<List<RailSystemMapData>> {
-        val stopsFlow = appDatabase.railStopQueries.railStops()
-            .asFlow()
-            .mapToList(Dispatchers.Default)
-            .map { rows -> rows.map { RailSystemMapData.Stop(it.uniqueid, it.station, it.type, it.latitude, it.longitude) } }
-
-        val linesFlow = appDatabase.railLineQueries.railLines()
-            .asFlow()
+        val linesFlow = linesQuery.asFlow()
             .mapToList(Dispatchers.Default)
             .map { rows -> rows.map { RailSystemMapData.Line(it.line, it.passage, it.type, it.polyline_string) } }
 
@@ -87,16 +82,13 @@ class PdxRailSystemRepository(
     override fun flowArrivalMarkers(
         locIds: List<Long>
     ): Flow<List<ArrivalMarkerData>> {
-        val settingsKey = "arrivals-${locIds.joinToString("-")}"
         return appDatabase.arrivalQueries
             .getArrivalMarkers(locIds)
             .asFlow()
             .debounce(DELIVERY_DEBOUNCE_MS.toDuration(DurationUnit.MILLISECONDS))
             .mapToList(Dispatchers.Default)
             .map { list ->
-                val now = Clock.System.now().toEpochMilliseconds()
-                val lastFetch = settings.getLong(settingsKey, 0L)
-                if (now - lastFetch > EXPIRE_ARRIVALS) return@map emptyList()
+                if (!arrivalsFresh(locIds)) return@map emptyList()
                 list.map {
                     ArrivalMarkerData(
                         it.short_sign,
@@ -121,15 +113,12 @@ class PdxRailSystemRepository(
 
     @OptIn(FlowPreview::class)
     override fun flowArrivalItems(locIds: List<Long>): Flow<List<ArrivalItemData>> {
-        val settingsKey = "arrivals-${locIds.joinToString("-")}"
         return appDatabase.arrivalQueries.arrivalItemsForLocIds(locIds)
             .asFlow()
             .debounce(DELIVERY_DEBOUNCE_MS.toDuration(DurationUnit.MILLISECONDS))
             .mapToList(Dispatchers.Default)
             .map { rows ->
-                val now = Clock.System.now().toEpochMilliseconds()
-                val lastFetch = settings.getLong(settingsKey, 0L)
-                if (now - lastFetch > EXPIRE_ARRIVALS) return@map emptyList()
+                if (!arrivalsFresh(locIds)) return@map emptyList()
                 rows.map { row ->
                     ArrivalItemData(
                         scheduled = row.scheduled,
@@ -138,9 +127,16 @@ class PdxRailSystemRepository(
                         lat = row.lat ?: 0.0,
                         lon = row.lng ?: 0.0,
                         heading = (row.heading ?: 0L).toFloat(),
+                        hasBlockPosition = row.block_position_id != null,
                     )
                 }
             }
+    }
+
+    /** True when a successful arrivals fetch happened within [EXPIRE_ARRIVALS]. */
+    private fun arrivalsFresh(locIds: List<Long>): Boolean {
+        val lastFetch = settings.getLong(arrivalsSettingsKey(locIds), 0L)
+        return Clock.System.now().toEpochMilliseconds() - lastFetch <= EXPIRE_ARRIVALS
     }
 
     private suspend fun wsV1Stops(radiusInFeet: Long, lat: Double, lon: Double, isStreetCar: Boolean) {
@@ -175,71 +171,25 @@ class PdxRailSystemRepository(
      * genuinely empty result set.
      */
     private suspend fun wsV2Arrivals(locIds: List<Long>, isStreetCar: Boolean): Boolean {
-        val settingsKey = "arrivals-${locIds.joinToString("-")}"
-
         val csvLocId = locIds.joinToString(",")
         if (csvLocId.isBlank()) return true
 
         try {
             val response = pdxRailSystemClient.wsV2Arrivals(csvLocId, isStreetCar)
 
-            data class ArrivalRow(
-                val id: String, val feet: Long, val inCongestion: Long?, val departed: Long?,
-                val scheduled: Long, val loadPercentage: Long?, val shortSign: String?,
-                val estimated: Long?, val detoured: Long, val tripId: String?, val dir: Long,
-                val blockId: Long, val route: Long, val piece: String?, val fullSign: String?,
-                val dropOffOnly: Long?, val vehicleId: String?, val showMilesAway: Long?,
-                val locid: Long, val newTrip: Long, val status: String, val blockPositionId: Long?,
-            )
-
-            val arrivalRows = mutableListOf<ArrivalRow>()
-            val blockPositions = mutableListOf<WsV2ArrivalsResponse.Arrival.BlockPosition>()
-
             // Take resultSet regardless of response code?
-            response.resultSet.arrival?.forEach { arrival ->
-                val isValid = if (isStreetCar) {
+            val validArrivals = response.resultSet.arrival.orEmpty().filter { arrival ->
+                if (isStreetCar) {
                     arrival.fullSign.contains("streetcar", ignoreCase = true)
                 } else {
                     arrival.fullSign.contains("MAX", ignoreCase = true)
                             || arrival.fullSign.contains("WES", ignoreCase = true)
                 }
-                if (!isValid) return@forEach
-
-                arrival.blockPosition?.let { bp ->
-                    blockPositions.add(bp)
-                }
-
-                arrivalRows.add(
-                    ArrivalRow(
-                        id = arrival.id,
-                        feet = arrival.feet?.toLong() ?: 0L,
-                        inCongestion = arrival.inCongestion?.boolToLong(),
-                        departed = arrival.departed?.boolToLong(),
-                        scheduled = arrival.scheduled,
-                        loadPercentage = arrival.loadPercentage?.toLong(),
-                        shortSign = arrival.shortSign,
-                        estimated = arrival.estimated,
-                        detoured = arrival.detoured.boolToLong(),
-                        tripId = arrival.tripId,
-                        dir = arrival.dir.toLong(),
-                        blockId = arrival.blockID,
-                        route = arrival.route.toLong(),
-                        piece = arrival.piece,
-                        fullSign = arrival.fullSign,
-                        dropOffOnly = arrival.dropOffOnly?.boolToLong(),
-                        vehicleId = arrival.vehicleID,
-                        showMilesAway = arrival.showMilesAway?.boolToLong(),
-                        locid = arrival.locid,
-                        newTrip = arrival.newTrip.boolToLong(),
-                        status = arrival.status,
-                        blockPositionId = arrival.blockPosition?.id,
-                    )
-                )
             }
 
             appDatabase.transaction {
                 appDatabase.arrivalQueries.deleteByLocIds(locIds)
-                blockPositions.forEach { bp ->
+                validArrivals.mapNotNull { it.blockPosition }.forEach { bp ->
                     appDatabase.blockPositionQueries.insertOrReplace(
                         id = bp.id,
                         route_number = bp.routeNumber.toLong(),
@@ -259,35 +209,35 @@ class PdxRailSystemRepository(
                         lng = bp.lng,
                     )
                 }
-                arrivalRows.forEach { row ->
+                validArrivals.forEach { arrival ->
                     appDatabase.arrivalQueries.insertIgnore(
-                        id = row.id,
-                        feet = row.feet,
-                        in_congestion = row.inCongestion,
-                        departed = row.departed,
-                        scheduled = row.scheduled,
-                        load_percentage = row.loadPercentage,
-                        short_sign = row.shortSign,
-                        estimated = row.estimated,
-                        detoured = row.detoured,
-                        trip_id = row.tripId,
-                        dir = row.dir,
-                        block_id = row.blockId,
-                        route = row.route,
-                        piece = row.piece,
-                        full_sign = row.fullSign,
-                        drop_off_only = row.dropOffOnly,
-                        vehicle_id = row.vehicleId,
-                        show_miles_away = row.showMilesAway,
-                        locid = row.locid,
-                        new_trip = row.newTrip,
-                        status = row.status,
-                        block_position_id = row.blockPositionId,
+                        id = arrival.id,
+                        feet = arrival.feet?.toLong() ?: 0L,
+                        in_congestion = arrival.inCongestion?.boolToLong(),
+                        departed = arrival.departed?.boolToLong(),
+                        scheduled = arrival.scheduled,
+                        load_percentage = arrival.loadPercentage?.toLong(),
+                        short_sign = arrival.shortSign,
+                        estimated = arrival.estimated,
+                        detoured = arrival.detoured.boolToLong(),
+                        trip_id = arrival.tripId,
+                        dir = arrival.dir.toLong(),
+                        block_id = arrival.blockID,
+                        route = arrival.route.toLong(),
+                        piece = arrival.piece,
+                        full_sign = arrival.fullSign,
+                        drop_off_only = arrival.dropOffOnly?.boolToLong(),
+                        vehicle_id = arrival.vehicleID,
+                        show_miles_away = arrival.showMilesAway?.boolToLong(),
+                        locid = arrival.locid,
+                        new_trip = arrival.newTrip.boolToLong(),
+                        status = arrival.status,
+                        block_position_id = arrival.blockPosition?.id,
                     )
                 }
             }
 
-            settings.putLong(settingsKey, Clock.System.now().toEpochMilliseconds())
+            settings.putLong(arrivalsSettingsKey(locIds), Clock.System.now().toEpochMilliseconds())
         } catch (_: Exception) {
             return false
         }
@@ -296,10 +246,13 @@ class PdxRailSystemRepository(
     }
 
     companion object {
-        private const val THROTTLE_LOCID = 86400000L // 24 hours
+        internal const val THROTTLE_LOCID = 86400000L // 24 hours
         const val THROTTLE_GET_ARRIVALS_S = 10L // arrivals polling interval (10 seconds)
         const val EXPIRE_ARRIVALS = 300000L // 5 minutes
         const val DELIVERY_DEBOUNCE_MS = 600L
+
+        // Single owner of the freshness settings key (see Task 3 of the arch plan).
+        internal fun arrivalsSettingsKey(locIds: List<Long>): String = "arrivals-${locIds.joinToString("-")}"
     }
 }
 

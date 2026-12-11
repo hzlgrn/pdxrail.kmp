@@ -7,7 +7,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 
-class PdxRailSystemClient(
+open class PdxRailSystemClient(
     private val httpClient: HttpClient,
     baseUrl: String,
     private val apiKey: String,

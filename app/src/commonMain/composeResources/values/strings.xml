@@ -5,6 +5,7 @@
     <string name="arrival_at">Arriving at %1$s</string>
     <string name="arrival_scheduled_at">Scheduled at %1$s</string>
     <string name="arrival_estimated_at">Estimated at %1$s</string>
+    <string name="arrival_no_block_position">No live vehicle position available.</string>
     <string name="arrival_none_incoming">No arrivals are on the way to this location.</string>
     <string name="arrival_error">Arrivals are temporarily unavailable. They will appear automatically as soon as a new update is received.</string>
     <string name="version">version %1$s</string>
@@ -23,4 +24,9 @@
     <string name="cd_vehicle_arrival">Vehicle arrival</string>
     <string name="empty_state_max">Tap a MAX stop to view incoming vehicle locations and arrivals.</string>
     <string name="empty_state_streetcar">Tap a Streetcar stop to view incoming times.</string>
+    <string name="attribution_osm" translatable="false">© OpenStreetMap contributors</string>
+    <string name="attribution_carto" translatable="false">© CARTO</string>
+    <string name="time_placeholder" translatable="false">--</string>
+    <string name="time_am" translatable="false">AM</string>
+    <string name="time_pm" translatable="false">PM</string>
 </resources>

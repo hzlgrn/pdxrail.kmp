@@ -17,31 +17,35 @@ fun ArrivalItemData.toRailSystemArrivalItem(): RailSystemArrivalItem {
         lineBackground = backgroundFromShortSign(shortSign),
         drawableRotation = heading,
         position = LatLon(lat, lon),
+        hasBlockPosition = hasBlockPosition,
     )
 }
 
-private fun markerIconFromShortSign(shortSign: String?): ArrivalMarkerIcon = when {
+/** Single owner of "which icon/background does this short sign get". */
+internal fun markerIconFromShortSign(shortSign: String?): ArrivalMarkerIcon = when {
     shortSign == null -> ArrivalMarkerIcon.DEFAULT
-    PdxRailSystemHelper.isBlue(shortSign) -> ArrivalMarkerIcon.MAX_BLUE
-    PdxRailSystemHelper.isGreen(shortSign) -> ArrivalMarkerIcon.MAX_GREEN
-    PdxRailSystemHelper.isOrange(shortSign) -> ArrivalMarkerIcon.MAX_ORANGE
-    PdxRailSystemHelper.isRed(shortSign) -> ArrivalMarkerIcon.MAX_RED
-    PdxRailSystemHelper.isYellow(shortSign) -> ArrivalMarkerIcon.MAX_YELLOW
-    PdxRailSystemHelper.isNSLine(shortSign) -> ArrivalMarkerIcon.STREETCAR_NS
-    PdxRailSystemHelper.isALoop(shortSign) -> ArrivalMarkerIcon.STREETCAR_A_LOOP
-    PdxRailSystemHelper.isBLoop(shortSign) -> ArrivalMarkerIcon.STREETCAR_B_LOOP
+    shortSign.contains("blue", true) -> ArrivalMarkerIcon.MAX_BLUE
+    shortSign.contains("green", true) -> ArrivalMarkerIcon.MAX_GREEN
+    shortSign.contains("orange", true) -> ArrivalMarkerIcon.MAX_ORANGE
+    shortSign.contains("red", true) -> ArrivalMarkerIcon.MAX_RED
+    shortSign.contains("yellow", true) -> ArrivalMarkerIcon.MAX_YELLOW
+    shortSign.contains("ns line", true) -> ArrivalMarkerIcon.STREETCAR_NS
+    shortSign.contains("a loop", true) || shortSign.contains("loop a", true) -> ArrivalMarkerIcon.STREETCAR_A_LOOP
+    shortSign.contains("b loop", true) || shortSign.contains("loop b", true) -> ArrivalMarkerIcon.STREETCAR_B_LOOP
     else -> ArrivalMarkerIcon.DEFAULT
 }
 
-private fun backgroundFromShortSign(shortSign: String?): ArrivalLineBackground = when {
-    shortSign == null -> ArrivalLineBackground.DEFAULT
-    PdxRailSystemHelper.isBlue(shortSign) -> ArrivalLineBackground.MAX_BLUE
-    PdxRailSystemHelper.isGreen(shortSign) -> ArrivalLineBackground.MAX_GREEN
-    PdxRailSystemHelper.isOrange(shortSign) -> ArrivalLineBackground.MAX_ORANGE
-    PdxRailSystemHelper.isRed(shortSign) -> ArrivalLineBackground.MAX_RED
-    PdxRailSystemHelper.isYellow(shortSign) -> ArrivalLineBackground.MAX_YELLOW
-    PdxRailSystemHelper.isNSLine(shortSign) -> ArrivalLineBackground.STREETCAR_NS
-    PdxRailSystemHelper.isALoop(shortSign) -> ArrivalLineBackground.STREETCAR_A_LOOP
-    PdxRailSystemHelper.isBLoop(shortSign) -> ArrivalLineBackground.STREETCAR_B_LOOP
-    else -> ArrivalLineBackground.DEFAULT
+private fun backgroundFromShortSign(shortSign: String?): ArrivalLineBackground =
+    markerIconFromShortSign(shortSign).toLineBackground()
+
+private fun ArrivalMarkerIcon.toLineBackground(): ArrivalLineBackground = when (this) {
+    ArrivalMarkerIcon.DEFAULT -> ArrivalLineBackground.DEFAULT
+    ArrivalMarkerIcon.MAX_BLUE -> ArrivalLineBackground.MAX_BLUE
+    ArrivalMarkerIcon.MAX_GREEN -> ArrivalLineBackground.MAX_GREEN
+    ArrivalMarkerIcon.MAX_ORANGE -> ArrivalLineBackground.MAX_ORANGE
+    ArrivalMarkerIcon.MAX_RED -> ArrivalLineBackground.MAX_RED
+    ArrivalMarkerIcon.MAX_YELLOW -> ArrivalLineBackground.MAX_YELLOW
+    ArrivalMarkerIcon.STREETCAR_NS -> ArrivalLineBackground.STREETCAR_NS
+    ArrivalMarkerIcon.STREETCAR_A_LOOP -> ArrivalLineBackground.STREETCAR_A_LOOP
+    ArrivalMarkerIcon.STREETCAR_B_LOOP -> ArrivalLineBackground.STREETCAR_B_LOOP
 }

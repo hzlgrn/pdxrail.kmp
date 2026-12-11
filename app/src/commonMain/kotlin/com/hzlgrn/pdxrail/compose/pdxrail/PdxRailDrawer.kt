@@ -53,6 +53,7 @@ import com.hzlgrn.pdxrail.compose.HorizontalDividerItem
 import com.hzlgrn.pdxrail.generated.resources.Res
 import com.hzlgrn.pdxrail.generated.resources.arrival_at
 import com.hzlgrn.pdxrail.generated.resources.arrivals_header
+import com.hzlgrn.pdxrail.generated.resources.attribution_osm
 import com.hzlgrn.pdxrail.generated.resources.menu_licenses
 import com.hzlgrn.pdxrail.theme.LocalAppDimensions
 import com.hzlgrn.pdxrail.viewmodel.PdxRailViewModel
@@ -332,7 +333,7 @@ fun PdxRailDrawerContent(
         }
         item {
             Text(
-                text = "© OpenStreetMap contributors",
+                text = stringResource(Res.string.attribution_osm),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),

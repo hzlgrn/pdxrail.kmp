@@ -20,7 +20,11 @@ import com.hzlgrn.pdxrail.compose.pdxrail.arrivalMarkerPainter
 import com.hzlgrn.pdxrail.compose.pdxrail.arrivalRowBackground
 import com.hzlgrn.pdxrail.generated.resources.Res
 import com.hzlgrn.pdxrail.generated.resources.arrival_estimated_at
+import com.hzlgrn.pdxrail.generated.resources.arrival_no_block_position
 import com.hzlgrn.pdxrail.generated.resources.arrival_scheduled_at
+import com.hzlgrn.pdxrail.generated.resources.time_am
+import com.hzlgrn.pdxrail.generated.resources.time_placeholder
+import com.hzlgrn.pdxrail.generated.resources.time_pm
 import com.hzlgrn.pdxrail.theme.LocalAppDimensions
 import com.hzlgrn.pdxrail.viewmodel.railsystem.RailSystemArrivalItem
 import kotlinx.datetime.Instant
@@ -100,19 +104,29 @@ fun ArrivalItem(
                             )
                         }
                     }
+                    if (!item.hasBlockPosition) {
+                        Row {
+                            Text(
+                                text = stringResource(Res.string.arrival_no_block_position),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
 private fun formatTime(epochMillis: Long): String {
-    if (epochMillis == 0L) return "--"
+    if (epochMillis == 0L) return stringResource(Res.string.time_placeholder)
     val instant = Instant.fromEpochMilliseconds(epochMillis)
     val dt = instant.toLocalDateTime(TimeZone.currentSystemDefault())
     val hour = dt.hour
     val minute = dt.minute.toString().padStart(2, '0')
-    val period = if (hour < 12) "AM" else "PM"
+    val period = if (hour < 12) stringResource(Res.string.time_am) else stringResource(Res.string.time_pm)
     val h = when {
         hour == 0 -> 12
         hour <= 12 -> hour

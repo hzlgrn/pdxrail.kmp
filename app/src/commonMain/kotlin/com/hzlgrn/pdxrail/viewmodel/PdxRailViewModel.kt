@@ -2,21 +2,23 @@ package com.hzlgrn.pdxrail.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.hzlgrn.pdxrail.compose.pdxrail.toGeoJsonString
+import com.hzlgrn.pdxrail.compose.pdxrail.toArrivalsGeoJsonString
 import com.hzlgrn.pdxrail.data.geo.LatLon
 import com.hzlgrn.pdxrail.data.help.PdxRailSystemHelper
 import com.hzlgrn.pdxrail.data.repository.RailSystemRepository
 import com.hzlgrn.pdxrail.data.toRailSystemArrivalItem
 import com.hzlgrn.pdxrail.data.toRailSystemMapItem
+import com.hzlgrn.pdxrail.viewmodel.map.MapBounds
+import com.hzlgrn.pdxrail.viewmodel.map.MapViewport
 import com.hzlgrn.pdxrail.viewmodel.railsystem.RailSystemArrivals
 import com.hzlgrn.pdxrail.viewmodel.railsystem.RailSystemMapItem
 import com.hzlgrn.pdxrail.viewmodel.railsystem.RailSystemMapState
-import com.hzlgrn.pdxrail.viewmodel.railsystem.toGeoJsonDataJsonString
+import com.hzlgrn.pdxrail.viewmodel.railsystem.StopType
+import com.hzlgrn.pdxrail.viewmodel.railsystem.toGeoJsonString
 import com.russhwolf.settings.Settings
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,9 +33,6 @@ import org.maplibre.spatialk.geojson.Feature
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.Point
 import org.maplibre.spatialk.geojson.toJson
-import kotlin.math.abs
-import kotlin.time.DurationUnit
-import kotlin.time.toDuration
 
 class PdxRailViewModel(
     private val railSystemRepository: RailSystemRepository,
@@ -79,18 +78,23 @@ class PdxRailViewModel(
             withContext(Dispatchers.Default) {
                 flow.collect { mapData ->
                         with (mapData.map { it.toRailSystemMapItem() }) {
-                            val maxStops = filterIsInstance<RailSystemMapItem.Marker.Stop.MaxStop>().toImmutableList()
-                            val streetcarStops = filterIsInstance<RailSystemMapItem.Marker.Stop.StreetcarStop>().toImmutableList()
-                            val commuterStops = filterIsInstance<RailSystemMapItem.Marker.Stop.CommuterStop>().toImmutableList()
-                            val lineItems = filterIsInstance<RailSystemMapItem.Line>()
+                            val maxStops = filterIsInstance<RailSystemMapItem.Marker.Stop>()
+                                .filter { it.type == StopType.MAX }.toImmutableList()
+                            val streetcarStops = filterIsInstance<RailSystemMapItem.Marker.Stop>()
+                                .filter { it.type == StopType.STREETCAR }.toImmutableList()
+                            val commuterStops = filterIsInstance<RailSystemMapItem.Marker.Stop>()
+                                .filter { it.type == StopType.COMMUTER }.toImmutableList()
+
+                            // Group line segments by their line code, one FeatureCollection per code.
+                            val lineFeatures = filterIsInstance<RailSystemMapItem.LineItem>()
+                                .groupBy { it.code }
+                                .mapValues { (_, lines) -> GeoJsonData.JsonString(lines.toGeoJsonString()) }
 
                             RailSystemMapState.Display(
                                 maxStopData = maxStops,
                                 streetcarStopData = streetcarStops,
                                 commuterStopData = commuterStops,
 
-                                // Group all segments by line type, one FeatureCollection per type.
-                                // This keeps the MapLibre layer count low regardless of segment count.
                                 maxStops = GeoJsonData.JsonString(
                                     FeatureCollection(
                                         maxStops.map { stopFeature(it, STOP_TYPE_MAX) } +
@@ -103,27 +107,7 @@ class PdxRailViewModel(
                                     ).toJson()
                                 ),
 
-                                blueFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxBlue>().toGeoJsonDataJsonString(),
-                                greenFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxGreen>().toGeoJsonDataJsonString(),
-                                orangeFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxOrange>().toGeoJsonDataJsonString(),
-                                redFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxRed>().toGeoJsonDataJsonString(),
-                                yellowFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxYellow>().toGeoJsonDataJsonString(),
-                                wesFC = lineItems.filterIsInstance<RailSystemMapItem.Line.WES>().toGeoJsonDataJsonString(),
-                                blueGreenFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxBlueGreen>().toGeoJsonDataJsonString(),
-                                blueRedFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxBlueRed>().toGeoJsonDataJsonString(),
-                                greenOrangeFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxGreenOrange>().toGeoJsonDataJsonString(),
-                                greenYellowFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxGreenYellow>().toGeoJsonDataJsonString(),
-                                bgrFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxBlueGreenRed>().toGeoJsonDataJsonString(),
-                                bgryFC = lineItems.filterIsInstance<RailSystemMapItem.Line.MaxBlueGreenRedYellow>().toGeoJsonDataJsonString(),
-                                scAFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarALoop>().toGeoJsonDataJsonString(),
-                                scBFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarBLoop>().toGeoJsonDataJsonString(),
-                                scNsFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarNorthSouth>().toGeoJsonDataJsonString(),
-                                scAbFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarAB>().toGeoJsonDataJsonString(),
-                                scNsaFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarNSA>().toGeoJsonDataJsonString(),
-                                scNsbFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarNSB>().toGeoJsonDataJsonString(),
-                                scNsabFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarNSAB>().toGeoJsonDataJsonString(),
-                                scMaxAbOrFC = lineItems.filterIsInstance<RailSystemMapItem.Line.StreetcarMaxABOrange>().toGeoJsonDataJsonString(),
-                                basicFC = lineItems.filterIsInstance<RailSystemMapItem.Line.Basic>().toGeoJsonDataJsonString(),
+                                lineFeatures = lineFeatures,
                             ).also { display ->
                                 withContext(Dispatchers.Main) {
                                     _railSystemMap.value = display
@@ -149,30 +133,12 @@ class PdxRailViewModel(
         _isDrawerOpen.value = false
     }
 
-    fun onClickStop(position: LatLon) {
-        _stationText.value = ""
-        _selectedStopPosition.value = position
-        flowArrivals(position, false)
-    }
-
-    fun onClickMaxStop(maxStop: RailSystemMapItem.Marker.Stop.MaxStop) {
-        _stationText.value = maxStop.stationText ?: ""
-        _selectedStopPosition.value = maxStop.position
-        flowArrivals(maxStop.position, false)
-    }
-
-    fun onClickStreetcarStop(streetcarStop: RailSystemMapItem.Marker.Stop.StreetcarStop) {
-        _stationText.value = streetcarStop.stationText ?: ""
-        _selectedStopPosition.value = streetcarStop.position
-        flowArrivals(streetcarStop.position, true)
-    }
-
-    fun onClickCommuterStop(commuterStop: RailSystemMapItem.Marker.Stop.CommuterStop) {
-        _stationText.value = commuterStop.stationText ?: ""
-        _selectedStopPosition.value = commuterStop.position
+    fun onClickStop(stop: RailSystemMapItem.Marker.Stop) {
+        _stationText.value = stop.stationText ?: ""
+        _selectedStopPosition.value = stop.position
         // WES commuter rail is NOT streetcar: requesting with isStreetCar = true
         // hits the streetcar API and filters out every commuter arrival.
-        flowArrivals(commuterStop.position, false)
+        flowArrivals(stop.position, isStreetCar = stop.type == StopType.STREETCAR)
     }
 
     private val _railSystemArrivals = MutableStateFlow<RailSystemArrivals>(RailSystemArrivals.Idle)
@@ -203,15 +169,7 @@ class PdxRailViewModel(
                         val mapItems = markerData.map { it.toRailSystemMapItem() }
                         RailSystemArrivals.Display(
                             details = itemData.map { it.toRailSystemArrivalItem() }.toImmutableList(),
-                            arrivalBlueFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.MaxBlue>().toGeoJsonString()),
-                            arrivalGreenFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.MaxGreen>().toGeoJsonString()),
-                            arrivalOrangeFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.MaxOrange>().toGeoJsonString()),
-                            arrivalRedFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.MaxRed>().toGeoJsonString()),
-                            arrivalYellowFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.MaxYellow>().toGeoJsonString()),
-                            arrivalNSFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.NSLine>().toGeoJsonString()),
-                            arrivalALoopFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.ALoop>().toGeoJsonString()),
-                            arrivalBLoopFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.BLoop>().toGeoJsonString()),
-                            arrivalDefaultFeatures = GeoJsonData.JsonString(mapItems.filterIsInstance<RailSystemMapItem.Marker.Arrival.Default>().toGeoJsonString()),
+                            arrivalFeatures = GeoJsonData.JsonString(mapItems.toArrivalsGeoJsonString()),
                         )
                     }
                 }.collect { display ->

@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.hzlgrn.pdxrail.compose.HorizontalDividerItem
 import com.hzlgrn.pdxrail.generated.resources.Res
+import com.hzlgrn.pdxrail.generated.resources.app_name
 import com.hzlgrn.pdxrail.generated.resources.menu_help
 import com.hzlgrn.pdxrail.generated.resources.menu_pdxrail
 import com.hzlgrn.pdxrail.theme.PdxRailTheme
@@ -101,7 +102,7 @@ fun PdxRailActivityTopBar(
     onNavigationIconClick: () -> Unit,
 ) {
     TopAppBar(
-        title = { Text("PDX Rail") },
+        title = { Text(stringResource(Res.string.app_name)) },
         actions = {
             IconButton(onClick = onHelpClick) {
                 Icon(painterResource(Res.drawable.menu_help), stringResource(Res.string.menu_help))
@@ -111,7 +112,7 @@ fun PdxRailActivityTopBar(
             IconButton(onClick = onNavigationIconClick) {
                 Icon(
                     painter = painterResource(Res.drawable.menu_pdxrail),
-                    contentDescription = "PDX Rail",
+                    contentDescription = stringResource(Res.string.app_name),
                     tint = androidx.compose.ui.graphics.Color.Unspecified,
                 )
             }

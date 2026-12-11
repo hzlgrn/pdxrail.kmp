@@ -18,6 +18,8 @@ kotlin {
         }
     }
 
+    jvm()
+
     iosArm64()
     iosSimulatorArm64()
     iosX64()
@@ -42,6 +44,14 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
             implementation(libs.sqldelight.native.driver)
+        }
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.kmp.settings.test)
+            implementation(libs.ktor.client.mock)
+            implementation(libs.sqldelight.sqlite.driver)
+            implementation(libs.sqlite.jdbc)
         }
     }
 }

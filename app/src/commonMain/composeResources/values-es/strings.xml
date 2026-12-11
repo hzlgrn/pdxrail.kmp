@@ -22,4 +22,9 @@
     <string name="cd_vehicle_arrival">Llegada de vehículo</string>
     <string name="empty_state_max">Toca una parada de MAX para ver las posiciones y horarios de los vehículos.</string>
     <string name="empty_state_streetcar">Toca una parada del Streetcar para ver los horarios de llegada.</string>
+    <string name="attribution_osm" translatable="false">© OpenStreetMap contributors</string>
+    <string name="attribution_carto" translatable="false">© CARTO</string>
+    <string name="time_placeholder" translatable="false">--</string>
+    <string name="time_am" translatable="false">AM</string>
+    <string name="time_pm" translatable="false">PM</string>
 </resources>

@@ -1,4 +1,4 @@
-package com.hzlgrn.pdxrail.viewmodel
+package com.hzlgrn.pdxrail.viewmodel.map
 
 import com.hzlgrn.pdxrail.data.geo.LatLon
 

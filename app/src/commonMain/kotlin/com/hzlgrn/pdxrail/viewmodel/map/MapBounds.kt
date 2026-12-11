@@ -1,4 +1,4 @@
-package com.hzlgrn.pdxrail.viewmodel
+package com.hzlgrn.pdxrail.viewmodel.map
 
 data class MapBounds(
     val north: Double,
