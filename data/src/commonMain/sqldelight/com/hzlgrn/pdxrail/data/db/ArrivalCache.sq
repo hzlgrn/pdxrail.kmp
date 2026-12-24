@@ -1,0 +1,13 @@
+CREATE TABLE railsystem_arrival_cache (
+    locids TEXT NOT NULL PRIMARY KEY,
+    updated INTEGER NOT NULL
+);
+
+getForLocIds:
+SELECT updated FROM railsystem_arrival_cache WHERE locids = :locids;
+
+upsert:
+INSERT OR REPLACE INTO railsystem_arrival_cache VALUES (?, ?);
+
+deleteExpired:
+DELETE FROM railsystem_arrival_cache WHERE updated < :cutoff;

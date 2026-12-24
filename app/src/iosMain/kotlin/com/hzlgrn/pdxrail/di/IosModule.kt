@@ -2,6 +2,7 @@ package com.hzlgrn.pdxrail.di
 
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import com.hzlgrn.pdxrail.data.db.AppDatabase
+import com.hzlgrn.pdxrail.data.db.ensureArrivalCacheTable
 import com.hzlgrn.pdxrail.data.help.PdxRailSystemHelper
 import com.hzlgrn.pdxrail.data.net.PdxRailSystemClient
 import com.russhwolf.settings.NSUserDefaultsSettings
@@ -56,6 +57,7 @@ private val databaseModule = module {
                 config.copy(extendedConfig = config.extendedConfig.copy(basePath = getDatabaseDirectory()))
             }
         )
+        ensureArrivalCacheTable(driver)
         AppDatabase(driver)
     }
 }

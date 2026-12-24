@@ -6,6 +6,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.hzlgrn.pdxrail.BuildConfig
 import com.hzlgrn.pdxrail.data.db.AppDatabase
+import com.hzlgrn.pdxrail.data.db.ensureArrivalCacheTable
 import com.hzlgrn.pdxrail.data.help.PdxRailSystemHelper
 import com.hzlgrn.pdxrail.data.net.PdxRailSystemClient
 import com.russhwolf.settings.Settings
@@ -83,6 +84,7 @@ private val databaseModule = module {
             ),
             name = PdxRailSystemHelper.DB_NAME,
         )
+        ensureArrivalCacheTable(driver)
         AppDatabase(driver)
     }
 }

@@ -12,5 +12,5 @@ val viewModelModule = module {
 }
 
 val repositoryModule = module {
-    single { PdxRailSystemRepository(get(), get(), get()) } bind RailSystemRepository::class
+    single { PdxRailSystemRepository(get(), get()) } bind RailSystemRepository::class
 }

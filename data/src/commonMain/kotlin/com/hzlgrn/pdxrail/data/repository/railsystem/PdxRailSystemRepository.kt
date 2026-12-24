@@ -13,7 +13,6 @@ import com.hzlgrn.pdxrail.data.model.ArrivalMarkerData
 import com.hzlgrn.pdxrail.data.model.RailSystemMapData
 import com.hzlgrn.pdxrail.data.net.PdxRailSystemClient
 import com.hzlgrn.pdxrail.data.repository.RailSystemRepository
-import com.russhwolf.settings.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,7 +31,6 @@ import kotlin.time.toDuration
 class PdxRailSystemRepository(
     private val appDatabase: AppDatabase,
     private val pdxRailSystemClient: PdxRailSystemClient,
-    private val settings: Settings,
 ) : RailSystemRepository {
 
     override fun flowRailSystemMapDataByRegion(
@@ -139,7 +137,9 @@ class PdxRailSystemRepository(
 
     /** True when a successful arrivals fetch happened within [EXPIRE_ARRIVALS]. */
     private fun arrivalsFresh(locIds: List<Long>): Boolean {
-        val lastFetch = settings.getLong(arrivalsSettingsKey(locIds), 0L)
+        val lastFetch = appDatabase.arrivalCacheQueries.getForLocIds(
+            locids = arrivalsCacheKey(locIds),
+        ).executeAsOneOrNull() ?: 0L
         return Clock.System.now().toEpochMilliseconds() - lastFetch <= EXPIRE_ARRIVALS
     }
 
@@ -239,28 +239,16 @@ class PdxRailSystemRepository(
                         block_position_id = arrival.blockPosition?.id,
                     )
                 }
-            }
 
-            val now = Clock.System.now().toEpochMilliseconds()
-            settings.putLong(arrivalsSettingsKey(locIds), now)
-            pruneExpiredArrivalKeys(now)
+                val now = Clock.System.now().toEpochMilliseconds()
+                appDatabase.arrivalCacheQueries.upsert(arrivalsCacheKey(locIds), now)
+                appDatabase.arrivalCacheQueries.deleteExpired(now - EXPIRE_ARRIVALS)
+            }
         } catch (_: Exception) {
             return false
         }
 
         return true
-    }
-
-    /**
-     * Bounds the settings store: drops freshness keys for locId sets that have
-     * been expired longer than [EXPIRE_ARRIVALS]. Such keys read as stale anyway
-     * (default 0), so removing them changes nothing observable.
-     */
-    private fun pruneExpiredArrivalKeys(now: Long) {
-        val cutoff = now - EXPIRE_ARRIVALS
-        settings.keys
-            .filter { it.startsWith(ARRIVALS_KEY_PREFIX) }
-            .forEach { key -> if (settings.getLong(key, 0L) < cutoff) settings.remove(key) }
     }
 
     companion object {
@@ -269,10 +257,7 @@ class PdxRailSystemRepository(
         const val EXPIRE_ARRIVALS = 300000L // 5 minutes
         const val DELIVERY_DEBOUNCE_MS = 600L
 
-        // Single owner of the freshness settings key (see Task 3 of the arch plan).
-        internal const val ARRIVALS_KEY_PREFIX = "arrivals-"
-        internal fun arrivalsSettingsKey(locIds: List<Long>): String =
-            "$ARRIVALS_KEY_PREFIX${locIds.joinToString("-")}"
+        internal fun arrivalsCacheKey(locIds: List<Long>): String = locIds.joinToString("-")
     }
 }
 

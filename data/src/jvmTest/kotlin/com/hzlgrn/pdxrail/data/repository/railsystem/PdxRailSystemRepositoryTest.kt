@@ -3,17 +3,18 @@ package com.hzlgrn.pdxrail.data.repository.railsystem
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.hzlgrn.pdxrail.data.db.AppDatabase
+import com.hzlgrn.pdxrail.data.db.ensureArrivalCacheTable
 import com.hzlgrn.pdxrail.data.geo.LatLon
 import com.hzlgrn.pdxrail.data.model.net.WsV1StopsResponse
 import com.hzlgrn.pdxrail.data.model.net.WsV2ArrivalsResponse
 import com.hzlgrn.pdxrail.data.net.PdxRailSystemClient
-import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -51,10 +52,12 @@ private class Fixture(name: String) {
     // Unique temp file per fixture: an in-process sqlite file db survives a failed run otherwise.
     private val dbFile = java.io.File.createTempFile("memdb-$name-", ".db").apply { deleteOnExit() }
     val driver: SqlDriver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-    val database = AppDatabase(driver).apply { AppDatabase.Schema.create(driver) }
+    val database = AppDatabase(driver).apply {
+        AppDatabase.Schema.create(driver)
+        ensureArrivalCacheTable(driver)
+    }
     val client = FakePdxRailSystemClient()
-    val settings = MapSettings()
-    val repository = PdxRailSystemRepository(database, client, settings)
+    val repository = PdxRailSystemRepository(database, client)
 }
 
 private fun arrival(id: String, fullSign: String, locid: Long = 1L) = WsV2ArrivalsResponse.Arrival(
@@ -113,9 +116,8 @@ class PdxRailSystemRepositoryTest {
         assertEquals(2, fresh.size)
 
         // Simulate EXPIRE_ARRIVALS having elapsed since the last fetch.
-        val key = PdxRailSystemRepository.arrivalsSettingsKey(locIds)
         val staleAt = kotlin.time.Clock.System.now().toEpochMilliseconds() - PdxRailSystemRepository.EXPIRE_ARRIVALS - 1_000L
-        f.settings.putLong(key, staleAt)
+        f.database.arrivalCacheQueries.upsert(PdxRailSystemRepository.arrivalsCacheKey(locIds), staleAt)
 
         val expired = f.repository.flowArrivalItems(locIds).first()
         assertTrue(expired.isEmpty(), "arrivals older than EXPIRE_ARRIVALS must be hidden")
@@ -149,21 +151,42 @@ class PdxRailSystemRepositoryTest {
     }
 
     @Test
-    fun successfulFetch_prunesExpiredArrivalSettingsKeys() = runTest {
+    fun successfulFetch_prunesExpiredArrivalCacheRows() = runTest {
         val f = Fixture("prune")
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        f.settings.putLong(
-            PdxRailSystemRepository.arrivalsSettingsKey(listOf(99L)),
+        f.database.arrivalCacheQueries.upsert(
+            PdxRailSystemRepository.arrivalsCacheKey(listOf(99L)),
             now - PdxRailSystemRepository.EXPIRE_ARRIVALS - 1_000L,
         )
-        f.settings.putLong("unrelated-key", 1L)
         f.client.arrivalsResponse = arrivalsResponse(arrival("a1", "MAX Blue Line"))
 
         f.repository.foreverGetArrivals(listOf(1L), isStreetCar = false).first()
 
-        assertFalse(f.settings.hasKey(PdxRailSystemRepository.arrivalsSettingsKey(listOf(99L))))
-        assertTrue(f.settings.hasKey(PdxRailSystemRepository.arrivalsSettingsKey(listOf(1L))))
-        assertTrue(f.settings.hasKey("unrelated-key"), "pruning must not touch foreign keys")
+        assertNull(
+            f.database.arrivalCacheQueries.getForLocIds(PdxRailSystemRepository.arrivalsCacheKey(listOf(99L)))
+                .executeAsOneOrNull(),
+            "expired cache rows must be pruned",
+        )
+        assertTrue(
+            (f.database.arrivalCacheQueries.getForLocIds(PdxRailSystemRepository.arrivalsCacheKey(listOf(1L)))
+                .executeAsOneOrNull() ?: 0L) > 0L,
+        )
+    }
+
+    /**
+     * Existing installs keep a database at schema version 1 that has no cache
+     * table; [ensureArrivalCacheTable] must recreate it. Simulated by dropping
+     * the table and re-ensuring it.
+     */
+    @Test
+    fun ensureArrivalCacheTable_recreatesMissingTable() = runTest {
+        val f = Fixture("legacy")
+        f.driver.execute(null, "DROP TABLE railsystem_arrival_cache", 0) { }
+        ensureArrivalCacheTable(f.driver)
+
+        val staleAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        f.database.arrivalCacheQueries.upsert("1-2", staleAt)
+        assertEquals(staleAt, f.database.arrivalCacheQueries.getForLocIds("1-2").executeAsOneOrNull())
     }
 
     @Test
