@@ -69,12 +69,16 @@ class PdxRailSystemRepository(
 
         val radiusInFeet: Long = latLon.radiusPingLocIds(isStreetCar)
 
-        val lastUpdated = appDatabase.locIdQueries.getForLatLon("$lat,$lon").executeAsOneOrNull()?.updated ?: 0L
-        if ((now - lastUpdated) > THROTTLE_LOCID) {
-            wsV1Stops(radiusInFeet, lat, lon, isStreetCar)
+        val cacheKey = "$lat,$lon"
+        val cached = appDatabase.locIdQueries.getForLatLon(cacheKey).executeAsOneOrNull()
+        val lastUpdated = cached?.updated ?: 0L
+        if ((now - lastUpdated) <= THROTTLE_LOCID) {
+            return cached?.csvlocid?.split(',').orEmpty().mapNotNull { it.toLongOrNull() }
         }
 
-        val csvLocId = appDatabase.locIdQueries.getForLatLon("$lat,$lon").executeAsOneOrNull()?.csvlocid
+        wsV1Stops(radiusInFeet, lat, lon, isStreetCar)
+        // Re-read: wsV1Stops upserts the row above.
+        val csvLocId = appDatabase.locIdQueries.getForLatLon(cacheKey).executeAsOneOrNull()?.csvlocid
         return csvLocId?.split(',').orEmpty().mapNotNull { it.toLongOrNull() }
     }
 

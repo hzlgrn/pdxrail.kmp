@@ -19,6 +19,16 @@ compose.resources {
 }
 
 val buildTime = Date().time
+val keyRingFile = file("../com.hzlgrn.pdxrail.keyring")
+// Without the keyring, release builds would silently sign with placeholder
+// credentials, so fail fast when a release task is requested.
+val requestingRelease = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+if (!keyRingFile.canRead() && requestingRelease) {
+    throw GradleException(
+        "Missing or unreadable ${keyRingFile.path}. Copy keyring.example and fill in real " +
+            "release credentials, or build a debug variant instead."
+    )
+}
 val keyRing = Properties().apply {
     setProperty("UPLOAD_KEYSTORE_FILE", "com.hzlgrn.pdxrail.jks")
     setProperty("UPLOAD_KEYSTORE_ALIAS", "alias")
@@ -28,8 +38,8 @@ val keyRing = Properties().apply {
     setProperty("API_RAIL_SYSTEM_KEY", "rail-system-api-key")
     setProperty("API_RAIL_SYSTEM_URL", "https://pdxrail.hzlgrn.com/")
 }.also { properties ->
-    file("../com.hzlgrn.pdxrail.keyring").takeIf { it.canRead() }?.let { keyRingFile ->
-        properties.apply { keyRingFile.inputStream().use { load(it) } }
+    keyRingFile.takeIf { it.canRead() }?.let {
+        properties.apply { it.inputStream().use { stream -> load(stream) } }
     }
 }
 

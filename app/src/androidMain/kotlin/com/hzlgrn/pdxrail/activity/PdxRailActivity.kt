@@ -59,7 +59,7 @@ class PdxRailActivity : ComponentActivity() {
         try {
             startActivity(goToMarket)
         } catch (err: ActivityNotFoundException) {
-            val fallbackUri = "http://play.google.com/store/apps/details?id=${BuildConfig.STORE_ID}".toUri()
+            val fallbackUri = "https://play.google.com/store/apps/details?id=${BuildConfig.STORE_ID}".toUri()
             startActivity(Intent(Intent.ACTION_VIEW, fallbackUri))
         }
     }

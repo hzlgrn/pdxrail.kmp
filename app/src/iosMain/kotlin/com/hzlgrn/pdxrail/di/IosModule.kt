@@ -41,6 +41,9 @@ private val networkModule = module {
 
 private val databaseModule = module {
     single {
+        // Seed the database before the driver can open it, so first launch reads
+        // the bundled copy instead of creating an empty database.
+        copyDatabaseFromBundleIfNeeded()
         val driver = NativeSqliteDriver(
             schema = AppDatabase.Schema,
             name = PdxRailSystemHelper.DB_NAME,
@@ -48,7 +51,6 @@ private val databaseModule = module {
                 config.copy(extendedConfig = config.extendedConfig.copy(basePath = getDatabaseDirectory()))
             }
         )
-        copyDatabaseFromBundleIfNeeded()
         AppDatabase(driver)
     }
 }
@@ -62,7 +64,9 @@ private val preferencesModule = module {
 private fun getDatabaseDirectory(): String {
     val fileManager = NSFileManager.defaultManager
     val urls = fileManager.URLsForDirectory(
-        directory = platform.Foundation.NSDocumentDirectory,
+        // Application Support, not Documents: a database shouldn't clutter the
+        // Files app or bloat the user's iCloud backup.
+        directory = platform.Foundation.NSApplicationSupportDirectory,
         inDomains = platform.Foundation.NSUserDomainMask,
     )
     return (urls.firstOrNull() as? platform.Foundation.NSURL)?.path ?: ""
