@@ -28,8 +28,13 @@ private val networkModule = module {
                 json(Json { ignoreUnknownKeys = true })
             }
         }
-        val baseUrlHost = NSBundle.mainBundle.infoDictionary?.get("API_RAIL_SYSTEM_URL") as? String ?: ""
-        val baseUrl = "https://$baseUrlHost"
+        // Accept the configured value with or without a scheme, so pasting a
+        // full URL into Secrets.xcconfig doesn't produce https://https://...
+        val configuredUrl = NSBundle.mainBundle.infoDictionary?.get("API_RAIL_SYSTEM_URL") as? String ?: ""
+        val baseUrl = when {
+            configuredUrl.startsWith("https://") || configuredUrl.startsWith("http://") -> configuredUrl
+            else -> "https://$configuredUrl"
+        }
         val apiKey = NSBundle.mainBundle.infoDictionary?.get("API_RAIL_SYSTEM_KEY") as? String ?: ""
         PdxRailSystemClient(
             httpClient = httpClient,

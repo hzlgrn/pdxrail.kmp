@@ -149,6 +149,24 @@ class PdxRailSystemRepositoryTest {
     }
 
     @Test
+    fun successfulFetch_prunesExpiredArrivalSettingsKeys() = runTest {
+        val f = Fixture("prune")
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        f.settings.putLong(
+            PdxRailSystemRepository.arrivalsSettingsKey(listOf(99L)),
+            now - PdxRailSystemRepository.EXPIRE_ARRIVALS - 1_000L,
+        )
+        f.settings.putLong("unrelated-key", 1L)
+        f.client.arrivalsResponse = arrivalsResponse(arrival("a1", "MAX Blue Line"))
+
+        f.repository.foreverGetArrivals(listOf(1L), isStreetCar = false).first()
+
+        assertFalse(f.settings.hasKey(PdxRailSystemRepository.arrivalsSettingsKey(listOf(99L))))
+        assertTrue(f.settings.hasKey(PdxRailSystemRepository.arrivalsSettingsKey(listOf(1L))))
+        assertTrue(f.settings.hasKey("unrelated-key"), "pruning must not touch foreign keys")
+    }
+
+    @Test
     fun getLocIds_usesCache_withinThrottle_andRepingsAfterIt() = runTest {
         val f = Fixture("locid")
         val latLon = LatLon(45.51, -122.65)

@@ -241,12 +241,26 @@ class PdxRailSystemRepository(
                 }
             }
 
-            settings.putLong(arrivalsSettingsKey(locIds), Clock.System.now().toEpochMilliseconds())
+            val now = Clock.System.now().toEpochMilliseconds()
+            settings.putLong(arrivalsSettingsKey(locIds), now)
+            pruneExpiredArrivalKeys(now)
         } catch (_: Exception) {
             return false
         }
 
         return true
+    }
+
+    /**
+     * Bounds the settings store: drops freshness keys for locId sets that have
+     * been expired longer than [EXPIRE_ARRIVALS]. Such keys read as stale anyway
+     * (default 0), so removing them changes nothing observable.
+     */
+    private fun pruneExpiredArrivalKeys(now: Long) {
+        val cutoff = now - EXPIRE_ARRIVALS
+        settings.keys
+            .filter { it.startsWith(ARRIVALS_KEY_PREFIX) }
+            .forEach { key -> if (settings.getLong(key, 0L) < cutoff) settings.remove(key) }
     }
 
     companion object {
@@ -256,7 +270,9 @@ class PdxRailSystemRepository(
         const val DELIVERY_DEBOUNCE_MS = 600L
 
         // Single owner of the freshness settings key (see Task 3 of the arch plan).
-        internal fun arrivalsSettingsKey(locIds: List<Long>): String = "arrivals-${locIds.joinToString("-")}"
+        internal const val ARRIVALS_KEY_PREFIX = "arrivals-"
+        internal fun arrivalsSettingsKey(locIds: List<Long>): String =
+            "$ARRIVALS_KEY_PREFIX${locIds.joinToString("-")}"
     }
 }
 

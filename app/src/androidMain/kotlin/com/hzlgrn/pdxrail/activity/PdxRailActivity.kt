@@ -46,6 +46,13 @@ class PdxRailActivity : ComponentActivity() {
         super.onStart()
         pdxRailViewModel.initHelpDialog()
         requestAccessFineLocation()
+        pdxRailViewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Stop the 10s arrivals polling loop while the app is not visible.
+        pdxRailViewModel.onAppBackground()
     }
 
     private fun onReviewClick() {

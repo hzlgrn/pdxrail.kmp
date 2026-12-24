@@ -128,6 +128,7 @@ class PdxRailViewModel(
     fun clearSelectedStop() {
         // Stop polling arrivals for the deselected stop.
         _flowRailSystemArrivalsJob = null
+        lastArrivalsRequest = null
         _selectedStopPosition.value = null
         _stationText.value = ""
         _isDrawerOpen.value = false
@@ -150,7 +151,20 @@ class PdxRailViewModel(
             field = job
         }
 
+    private var lastArrivalsRequest: Pair<LatLon, Boolean>? = null
+
+    /** Stops the arrivals polling loop; the platform calls this when the app goes background. */
+    fun onAppBackground() {
+        _flowRailSystemArrivalsJob = null
+    }
+
+    /** Restarts arrivals polling for the last selected stop, if any. */
+    fun onAppForeground() {
+        lastArrivalsRequest?.let { (position, isStreetCar) -> flowArrivals(position, isStreetCar) }
+    }
+
     private fun flowArrivals(position: LatLon, isStreetCar: Boolean) {
+        lastArrivalsRequest = position to isStreetCar
         _flowRailSystemArrivalsJob = viewModelScope.launch {
             _railSystemArrivals.value = RailSystemArrivals.Loading
             withContext(Dispatchers.Default) {
